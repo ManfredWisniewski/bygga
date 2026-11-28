@@ -2,8 +2,8 @@
 # model, see +wit/common/conventions/repo-setup.md). ff-only: if the persona
 # branch does not contain wip (was not synced), the run skips - the local
 # integrate step (scripts\integrate-wip.ps1) remains the fallback.
-# Bootstraps wip/work from main on first run so every repository gets the
-# full chain automatically.
+# Every workflow run recreates missing wip/work from main — the chain is
+# self-healing.
 name: persona-to-wip
 
 on:
@@ -22,13 +22,15 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Bootstrap wip and work from main if missing
+      - name: Ensure wip and work exist
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git fetch origin +refs/heads/main:refs/remotes/origin/main || true
+          base=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha 2>/dev/null || true)
+          [ -z "$base" ] && { echo "no main - cannot bootstrap"; exit 0; }
           for b in wip work; do
-            if ! git rev-parse --verify -q "origin/$b"; then
-              git branch "$b" origin/main
-              git push origin "$b"
+            if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$b" --jq .ref >/dev/null 2>&1; then
+              gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$b" -f "sha=$base" >/dev/null
               echo "bootstrapped $b from main"
             fi
           done

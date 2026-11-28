@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pull-requests: write
 
 jobs:
@@ -17,6 +17,17 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - name: Ensure wip and work exist
+        run: |
+          base=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha 2>/dev/null || true)
+          [ -z "$base" ] && { echo "no main - cannot bootstrap"; exit 0; }
+          for b in wip work; do
+            if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$b" --jq .ref >/dev/null 2>&1; then
+              gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$b" -f "sha=$base" >/dev/null
+              echo "bootstrapped $b from main"
+            fi
+          done
+
       - uses: actions/checkout@v4
 
       - name: Create PR if work is ahead of main
@@ -35,6 +46,14 @@ jobs:
             exit 0
           fi
 
-          gh pr create --base main --head work \
+          if out=$(gh pr create --base main --head work \
             --title "Merge work into main ($(date -u +'%Y-%m-%d %H:%M UTC'))" \
-            --body "Scheduled merge of \`work\` ($ahead commits ahead) into \`main\`."
+            --body "Scheduled merge of \`work\` ($ahead commits ahead) into \`main\`." 2>&1); then
+            echo "$out"
+          elif echo "$out" | grep -qi "no commits between"; then
+            echo "$out"
+            echo "::notice::work is no longer ahead of main (branches moved since the check) — nothing to do."
+          else
+            echo "$out" >&2
+            exit 1
+          fi

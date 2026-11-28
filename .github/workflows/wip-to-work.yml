@@ -15,6 +15,19 @@ jobs:
   integrate:
     runs-on: ubuntu-latest
     steps:
+      - name: Ensure wip and work exist
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          base=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha 2>/dev/null || true)
+          [ -z "$base" ] && { echo "no main - cannot bootstrap"; exit 0; }
+          for b in wip work; do
+            if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$b" --jq .ref >/dev/null 2>&1; then
+              gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$b" -f "sha=$base" >/dev/null
+              echo "bootstrapped $b from main"
+            fi
+          done
+
       - uses: actions/checkout@v4
         with:
           ref: work
@@ -34,7 +47,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          open=$(gh pr list --state open --base work --head wip --json number --jq '.[0].number')
+          if [ -n "$open" ]; then
+            echo "conflict PR already open: #$open — nothing to do."
+            exit 0
+          fi
+          # no `|| true`: if PR creation fails (e.g. Actions PR permission
+          # disabled), the step must go red — a silently missing conflict
+          # PR leaves the merge failure invisible.
           gh pr create --base work --head wip \
             --title "wip → work (merge conflict)" \
-            --body "Automatic merge of wip into work failed. Resolve the conflicts in this PR, then merge it — work is unchanged until then." \
-            || true
+            --body "Automatic merge of wip into work failed. Resolve the conflicts in this PR, then merge it — work is unchanged until then."

@@ -5,7 +5,7 @@
 .DESCRIPTION
   Convention: +wit/common/conventions/git-worktrees.md
   - worktree dir: <TargetRoot>\<repo>-<persona>
-  - persona list: +team/a*.md (aTrurl.md -> trurl)
+  - persona list: +wit/agents/personas/*/profile.md (trurl/profile.md -> trurl)
   - existing persona branch -> checked out; origin/<persona> -> tracked;
     otherwise a new branch is created from -BaseBranch (wip)
   - stale worktree registrations are pruned first
@@ -35,8 +35,8 @@ try {
         Select-String -Pattern '^branch refs/heads/(.+)$' |
         ForEach-Object { $_.Matches[0].Groups[1].Value }
 
-    $personas = Get-ChildItem "$repo\+team\a*.md" -Name |
-        ForEach-Object { ($_ -replace '\.md$' -replace '^a').ToLower() } |
+    $personas = Get-ChildItem "$repo\+wit\agents\personas\*\profile.md" |
+        ForEach-Object { $_.Directory.Name.ToLower() } |
         Sort-Object -Unique
 
     New-Item -ItemType Directory -Force -Path $TargetRoot | Out-Null
